@@ -19,7 +19,7 @@
         let response = await fetch(`${url}`);
         let isUserValue = true;
         if (!selector) {
-          selector = '#sections, #page-regions';
+          selector = utils.templateVersion == '7' ? 'main > *:first-child' : '#sections, #page-regions';
           isUserValue = false;
         }
 
