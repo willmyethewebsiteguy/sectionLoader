@@ -19,7 +19,7 @@
         let response = await fetch(`${url}`);
         let isUserValue = true;
         if (!selector) {
-          selector = utils.templateVersion == '7' ? 'main > *:first-child' : '#sections' ;
+          selector = '#sections, #page-regions';
           isUserValue = false;
         }
 
@@ -30,15 +30,27 @@
 
         let data = await response.text(),
             frag = document.createRange().createContextualFragment(data),
-            section = frag.querySelector(selector).innerHTML;
+            source = frag.querySelector(selector);
 
-        if (isUserValue) section = frag.querySelector(selector).outerHTML;
+        if (!source) {
+          throw `Could not find ${selector} on ${url}`;
+        }
+
+        let section = source.innerHTML;
+
+        if (!isUserValue && source.id == 'page-regions') {
+          section = Array.from(source.querySelectorAll('section.page-section'))
+            .map(el => el.outerHTML)
+            .join('');
+        }
+
+        if (isUserValue) section = source.outerHTML;
 
         return section;
 
       } catch (error) {
-        return `<div class="load-plugin wm-alert"><p>Hey there, it looks like the url you are using, <code>${url}</code>, doesn't exist. Check the URL in the code block. And don't worry, this note is only showing in the Squarespace Editor, not on the live site.</p><p>If you continue to have issues, reach out to our team here: <a>https://will-myers.com/ask</a></p></div>`
         console.error(error);
+        return `<div class="load-plugin wm-alert"><p>Hey there, it looks like the url you are using, <code>${url}</code>, doesn't exist. Check the URL in the code block. And don't worry, this note is only showing in the Squarespace Editor, not on the live site.</p><p>If you continue to have issues, reach out to our team here: <a>https://will-myers.com/ask</a></p></div>`
       }
     },
     getPropertyValue: function (el, prop) {
