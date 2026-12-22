@@ -83,6 +83,64 @@
     loadScripts: [],
   };
 
+  /*
+    Squarespace's site bundle sets up every [data-controller] on the page, even
+    ones that are already running. When we run it again for the loaded content,
+    each native background video would get a second player and can freeze.
+    So we remember the videos the first run picked up, and hide them from ours.
+  */
+  const siteBundle = {
+    selector: 'body > [src*="https://static1.squarespace.com/static/vta"]',
+    videos: new Set(),
+    rememberVideos() {
+      document
+        .querySelectorAll('[data-controller="VideoBackgroundNative"]')
+        .forEach(el => siteBundle.videos.add(el));
+    },
+    hideVideos() {
+      const hidden = [...siteBundle.videos].filter(el =>
+        el.hasAttribute("data-controller")
+      );
+      hidden.forEach(el => el.removeAttribute("data-controller"));
+      // The wm$ Toolkit hides controllers too, while it re-runs the bundle.
+      // If another controller is hidden, wait for it to finish (10s at most).
+      const other = document.querySelector("[data-controller]");
+      const show = (tries = 50) => {
+        if (tries > 0 && other && !other.hasAttribute("data-controller")) {
+          setTimeout(show, 200, tries - 1);
+          return;
+        }
+        hidden.forEach(el =>
+          el.setAttribute("data-controller", "VideoBackgroundNative")
+        );
+      };
+      return () => show();
+    },
+    /*The first run is always done once DOMContentLoaded has fired*/
+    afterFirstRun(callback) {
+      const nav = window.performance?.getEntriesByType?.("navigation")[0];
+      if (
+        document.readyState === "complete" ||
+        nav?.domContentLoadedEventStart > 0
+      ) {
+        callback();
+        return;
+      }
+      let called = false;
+      const once = () => {
+        if (called) return;
+        called = true;
+        callback();
+      };
+      window.addEventListener("DOMContentLoaded", once);
+      window.addEventListener("load", once);
+    },
+  };
+  siteBundle.rememberVideos();
+  document
+    .querySelector(siteBundle.selector)
+    ?.addEventListener("load", siteBundle.rememberVideos);
+
   function loadScripts() {
     if (!utils.loadScripts.length) {
       utils.emitEvent("wmSectionLoader:scriptsLoaded");
@@ -100,12 +158,15 @@
         const script = document.createElement("script");
         script.src = el.src;
         script.async = el.async;
+        let showVideos = () => {};
         script.onload = () => {
           // console.log(`${el.src} loaded successfully`);
+          showVideos();
           resolve();
         };
         script.onerror = () => {
           //console.log(`Error occurred while loading ${el.src}`);
+          showVideos();
           reject();
         };
 
@@ -115,6 +176,17 @@
           eval(el.innerHTML);
           hasLoaded.push(el.innerHTML);
           resolve();
+        } else if (el.matches(siteBundle.selector)) {
+          // Several loaders can ask for the bundle, but it only runs once
+          if (hasLoaded.includes(el.src)) return resolve();
+          hasLoaded.push(el.src);
+          siteBundle.afterFirstRun(() => {
+            // Look the tag up again, the wm$ Toolkit can swap it while we wait
+            const tag = document.querySelector(siteBundle.selector);
+            showVideos = siteBundle.hideVideos();
+            if (tag) tag.replaceWith(script);
+            else document.body.appendChild(script);
+          });
         } else {
           //document.body.appendChild(script);
           el.parentNode.insertBefore(script, el);
@@ -283,9 +355,7 @@
         hasBkgFx ||
         hasProductItems
       ) {
-        let sqsLoaderScript = document.querySelector(
-          'body > [src*="https://static1.squarespace.com/static/vta"]'
-        );
+        let sqsLoaderScript = document.querySelector(siteBundle.selector);
         utils.loadScripts.push(sqsLoaderScript);
       }
 
